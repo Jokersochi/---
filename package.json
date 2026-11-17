@@ -6,7 +6,10 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node --test server/ai-api.test.mjs",
+    "typecheck": "tsc --noEmit",
+    "check:client-secrets": "node scripts/check-client-bundle.mjs"
   },
   "dependencies": {
     "react-dom": "^19.2.0",
@@ -19,5 +22,8 @@
     "@vitejs/plugin-react": "^5.0.0",
     "typescript": "~5.8.2",
     "vite": "^6.2.0"
+  },
+  "engines": {
+    "node": ">=22"
   }
 }
