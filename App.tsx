@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useEffect } from 'react';
 import { PhotoStyle, Dish, GeneratedImage } from './types';
 import { parseMenu, generateFoodImage } from './services/geminiService';
 import Header from './components/Header';
@@ -18,6 +18,73 @@ const App: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [warning, setWarning] = useState<string | null>(null);
   const [editingImage, setEditingImage] = useState<GeneratedImage | null>(null);
+  const [access, setAccess] = useState<'checking' | 'signedOut' | 'signedIn'>('checking');
+  const [accessPassword, setAccessPassword] = useState('');
+  const [accessError, setAccessError] = useState('');
+  const [signingIn, setSigningIn] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/session', { credentials: 'same-origin' })
+      .then(async response => {
+        const data = await response.json().catch(() => ({}));
+        if (!active) return;
+        if (!response.ok) {
+          setAccessError(typeof data.error === 'string' ? data.error : 'The server is not configured.');
+          setAccess('signedOut');
+          return;
+        }
+        setAccess(data.authenticated ? 'signedIn' : 'signedOut');
+      })
+      .catch(() => {
+        if (active) {
+          setAccessError('The app server is unreachable.');
+          setAccess('signedOut');
+        }
+      });
+    return () => { active = false; };
+  }, []);
+
+  const handleSignIn = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setSigningIn(true);
+    setAccessError('');
+    try {
+      const response = await fetch('/api/session', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: accessPassword }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.authenticated) {
+        throw new Error(typeof data.error === 'string' ? data.error : 'Sign-in failed.');
+      }
+      setAccess('signedIn');
+      setAccessPassword('');
+    } catch (err) {
+      setAccessError(err instanceof Error ? err.message : 'Sign-in failed.');
+    } finally {
+      setSigningIn(false);
+    }
+  };
+
+  const handleSignOut = async () => {
+    try {
+      const response = await fetch('/api/session', {
+        method: 'DELETE',
+        credentials: 'same-origin',
+      });
+      if (!response.ok) throw new Error('Could not sign out.');
+      setAccess('signedOut');
+      setGeneratedImages([]);
+      setEditingImage(null);
+      setAccessPassword('');
+    } catch {
+      setError('Could not sign out. Please retry.');
+    }
+  };
+
 
   const handleGenerate = useCallback(async () => {
     if (!menuText.trim()) {
@@ -120,10 +187,54 @@ const App: React.FC = () => {
     }
   };
 
+  if (access !== 'signedIn') {
+    return (
+      <div className="min-h-screen bg-brand-dark text-brand-light font-sans">
+        <div className="container mx-auto px-4 py-8 md:py-12">
+          <Header />
+          <section className="mt-12 mx-auto max-w-md rounded-2xl bg-gray-800/70 border border-gray-700 p-6">
+            {access === 'checking' ? (
+              <p role="status">Checking access...</p>
+            ) : (
+              <form onSubmit={handleSignIn} className="space-y-4">
+                <h2 className="text-xl font-semibold">Private workspace</h2>
+                <p className="text-sm text-gray-300">Sign in to process menus and generate food photos. The AI key is stored only on the server.</p>
+                <label htmlFor="access-password" className="block text-sm font-medium">Access password</label>
+                <input
+                  id="access-password"
+                  type="password"
+                  autoComplete="current-password"
+                  required
+                  minLength={12}
+                  value={accessPassword}
+                  onChange={event => setAccessPassword(event.target.value)}
+                  className="w-full rounded-lg bg-gray-900 border border-gray-600 px-3 py-3 text-white"
+                />
+                {accessError && <p role="alert" className="text-red-300 text-sm">{accessError}</p>}
+                <button
+                  type="submit"
+                  disabled={signingIn}
+                  className="w-full rounded-lg bg-brand-primary px-4 py-3 font-semibold text-white disabled:opacity-60"
+                >
+                  {signingIn ? 'Signing in...' : 'Sign in'}
+                </button>
+              </form>
+            )}
+          </section>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-brand-dark text-brand-light font-sans">
       <div className="container mx-auto px-4 py-8 md:py-12">
         <Header />
+        <div className="mt-4 flex justify-end">
+          <button type="button" onClick={handleSignOut} className="text-sm text-gray-300 underline hover:text-white">
+            Sign out
+          </button>
+        </div>
 
         <main className="mt-8 md:mt-12">
           <div className="max-w-4xl mx-auto bg-gray-800/50 rounded-2xl shadow-2xl p-6 md:p-8 backdrop-blur-sm border border-gray-700">
